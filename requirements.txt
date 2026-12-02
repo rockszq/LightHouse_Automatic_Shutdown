@@ -1,2 +1,4 @@
 requests==2.34.2
 tencentcloud-sdk-python==3.1.219
+boto3==1.44.17
+paramiko==5.1.0

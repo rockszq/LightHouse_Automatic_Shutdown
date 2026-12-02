@@ -1,0 +1,47 @@
+name: Oracle Keepalive
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 0 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    if: ${{ vars.ORACLE_KEEPALIVE_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+      - name: Start keepalive workload
+        env:
+          ORACLE_SSH_TARGETS: ${{ secrets.ORACLE_SSH_TARGETS }}
+          ORACLE_CPU_SECONDS: ${{ vars.ORACLE_CPU_SECONDS }}
+          ORACLE_CPU_THREADS: ${{ vars.ORACLE_CPU_THREADS }}
+          ORACLE_MEMORY_RATIO: ${{ vars.ORACLE_MEMORY_RATIO }}
+          ORACLE_NETWORK_URLS: ${{ vars.ORACLE_NETWORK_URLS }}
+          SSH_KEY_PATH: /home/runner/.ssh/id_ed25519
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY }}
+          SSH_TIMEOUT: ${{ vars.SSH_TIMEOUT }}
+        run: python oracle_keepalive.py

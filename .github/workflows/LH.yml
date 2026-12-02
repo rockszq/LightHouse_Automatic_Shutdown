@@ -29,11 +29,34 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
+      - name: Prepare SSH key
+        if: ${{ vars.PROVIDER == 'ssh' }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
       - name: Run traffic check
         env:
+          PROVIDER: ${{ vars.PROVIDER }}
+          AUTO_START: ${{ vars.AUTO_START }}
+          PERCENT: ${{ vars.PERCENT }}
           SecretId: ${{ secrets.SecretId }}
           SecretKey: ${{ secrets.SecretKey }}
           tgToken: ${{ secrets.tgToken }}
           tgBotUrl: ${{ secrets.tgBotUrl }}
-          PERCENT: ${{ vars.PERCENT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          AWS_REGIONS: ${{ vars.AWS_REGIONS }}
+          AWS_INSTANCE_IDS: ${{ vars.AWS_INSTANCE_IDS }}
+          AWS_TRAFFIC_LIMIT_GB: ${{ vars.AWS_TRAFFIC_LIMIT_GB }}
+          AWS_INCLUDE_INBOUND: ${{ vars.AWS_INCLUDE_INBOUND }}
+          SSH_TARGETS: ${{ secrets.SSH_TARGETS }}
+          SSH_KEY_PATH: /home/runner/.ssh/id_ed25519
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY }}
+          SSH_USAGE_CMD: ${{ vars.SSH_USAGE_CMD }}
+          SSH_STOP_CMD: ${{ secrets.SSH_STOP_CMD }}
+          SSH_START_CMD: ${{ secrets.SSH_START_CMD }}
         run: python LH.py
