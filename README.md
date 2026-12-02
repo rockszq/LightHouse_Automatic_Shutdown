@@ -2,6 +2,57 @@
 
 多云实例流量守卫。按 provider 查询实例流量，达到阈值时自动关机；已关机且流量有余量时自动开机，并通过 TG 机器人发送通知。同时提供甲骨文免费实例保活脚本。
 
+## 新手一键安装
+
+SSH 登录服务器后，直接执行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rockszq/LightHouse_Automatic_Shutdown/main/install.sh | bash
+```
+
+脚本会安装 git、Python 3、pip 和 cron，把项目克隆到 `~/.lighthouse_guard`，创建 Python 虚拟环境，并生成 `~/.lighthouse_guard/config.env`。接下来只需要：
+
+```bash
+nano ~/.lighthouse_guard/config.env
+~/.lighthouse_guard/run.sh
+```
+
+腾讯云轻量用户只需在 `config.env` 填 `SecretId` 和 `SecretKey`；AWS 用户把 `PROVIDER` 改为 `aws` 并填写 `AWS_*`；任意 Linux 服务器把 `PROVIDER` 改为 `ssh` 并填写 `SSH_*`；甲骨文用户填写 `ORACLE_SSH_TARGETS` 后运行 `~/.lighthouse_guard/keepalive.sh`。
+
+确认手动运行正常后，开启定时任务：
+
+```bash
+~/.lighthouse_guard/install.sh --with-cron --with-keepalive-cron
+```
+
+如果不想直接管道执行脚本，可以先下载查看再运行：
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/rockszq/LightHouse_Automatic_Shutdown/main/install.sh
+bash install.sh
+```
+
+## 甲骨文实例本机一键保活（SSH 登录后执行）
+
+登录甲骨文免费实例后，直接执行这一条：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rockszq/LightHouse_Automatic_Shutdown/main/install_oracle_keepalive.sh | sudo bash
+```
+
+这条命令只做保活：不需要云 API Key、不需要配置 SSH 目标、不需要装 pip 依赖。脚本把项目装到 `$HOME/.oracle_keepalive`（用 `sudo` 时是 `/root/.oracle_keepalive`），生成 `config.env`，并启用每天 03:17 的定时任务； systemd 可用时用 `Persistent=true` 的 timer，错过的时间点在开机后补跑，否则回退到 cron。运行时进程为最低调度优先级（`nice 19`），内存占用只补足到设定水位且保留至少 `max(10% 总内存, 512MB)` 可用量。
+
+后续管理：
+
+```bash
+~/.oracle_keepalive/keepalive-local.sh --status                 # 查看生效配置
+journalctl -u lh-oracle-keepalive.timer --no-pager              # systemd 定时状态
+tail -f ~/.oracle_keepalive/keepalive.log                       # cron 模式日志
+~/.oracle_keepalive/install_oracle_keepalive.sh uninstall       # 卸载定时，保留配置
+```
+
+要调整参数，编辑 `~/.oracle_keepalive/config.env` 中的 `ORACLE_CPU_SECONDS`、`ORACLE_CPU_TARGET`、`ORACLE_MEMORY_RATIO`、`ORACLE_NETWORK_INTERVAL`；内存比例设为 `0` 可关闭内存负载。CPU 默认对每个逻辑核心做 30% 占空比，既越过 20% 闲置判据，也不会像满载脚本那样抢资源；网络默认每小时一次轻量心跳。
+
 ## 支持的 provider
 
 | `PROVIDER` | 说明 | 必要依赖 |
@@ -70,18 +121,28 @@
 
 ## 甲骨文免费实例保活
 
-`oracle_keepalive.py` 通过 SSH 在实例内部启动一个后台进程，产生有界的 CPU、内存和网络活动，并用 `/tmp/lh_oracle_keepalive.lock` 防止重复启动。OCI API 无法在 guest 内制造利用率，所以采用带内方式。
+OCI 官方 Always Free 文档写明：若 7 天内 **CPU 第 95 百分位低于 20%**、**网络利用率低于 20%**、**内存利用率低于 20%（仅 A1 机型）** 三项同时成立，实例可能被判为空闲并回收。三项是 AND 关系，顶住任意一项即可；95 分位意味着不必全天高负载，每天一段约 2 小时的脉冲通常足够。来源：<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm>（Idle Compute Instances）。这是回收实例的政策，与「账户长期闲置被暂停」是两件事。
+
+`oracle_keepalive.py` 产生有界的 CPU、内存和网络活动，并用 `/tmp/lh_oracle_keepalive.lock` 防止重复启动。OCI API 无法在 guest 内制造利用率，所以采用带内方式，支持两种入口：
+
+- 本机模式：`oracle_keepalive.py --local`，即上面的一键命令，实例自己运行负载。
+- 远程模式：控制端通过 SSH 把负载下发到 `ORACLE_SSH_TARGETS`，需要 `paramiko`。
+
+负载进程以 `nice 19` 运行，真实业务优先；内存按 `/proc/meminfo` 的 `MemAvailable` 只补差额，可用量低于水位线时立即释放；每轮结束自动退出，不常驻占资源。
 
 | 名称 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
+| `ORACLE_LOCAL` | Variable | `1` | `1` 在本机跑负载；`0` 时使用 SSH 远程模式 |
 | `ORACLE_KEEPALIVE_ENABLED` | Variable | `false` | 设为 `true` 时启用定时 workflow |
-| `ORACLE_SSH_TARGETS` | Secret | 必填 | 甲骨文实例 SSH 目标，格式同上 |
+| `ORACLE_SSH_TARGETS` | Secret | 远程模式必填 | 甲骨文实例 SSH 目标，格式同上；本机模式留空 |
 | `ORACLE_CPU_SECONDS` | Variable | `7200` | 单轮负载持续秒数 |
-| `ORACLE_CPU_THREADS` | Variable | `2` | CPU 忙循环线程数 |
-| `ORACLE_MEMORY_RATIO` | Variable | `0.25` | 占用物理内存比例，设为 `0` 关闭 |
-| `ORACLE_NETWORK_URLS` | Variable | Oracle 与 Google 首页 | 网络心跳目标，英文逗号分隔 |
+| `ORACLE_CPU_THREADS` | Variable | `0` | CPU worker 数，`0` 表示按逻辑核心数自动 |
+| `ORACLE_CPU_TARGET` | Variable | `0.30` | 每核占空比，需高于官方 20% 闲置线 |
+| `ORACLE_MEMORY_RATIO` | Variable | `0.25` | 目标总内存利用率，只补差额，设为 `0` 关闭 |
+| `ORACLE_NETWORK_INTERVAL` | Variable | `3600` | 网络心跳间隔秒数 |
+| `ORACLE_NETWORK_URLS` | Variable | Oracle 与 Google 首页 | 网络心跳目标，英文逗号分隔，留空关闭 |
 
-默认每天 UTC 00:17 触发一次，负载在远端后台运行约 2 小时。阈值和持续时间应按实例规格和当前平台策略调整；官方 FAQ 明确 Always Free 资源不会因试用结束被回收，同时也提示账户长期闲置可能被暂停，社区则普遍用 CPU、内存、网络活动降低回收风险。
+一键安装的本机定时默认每天 03:17（实例本地时区）触发，负载运行约 2 小时；GitHub Actions 的定时 workflow 默认每天 UTC 00:17 触发。阈值和持续时间应按实例规格调整，可用 `keepalive-local.sh --status` 查看生效值。
 
 ## GitHub Actions
 
@@ -94,6 +155,23 @@
 
 ## 本机运行
 
+按一键安装后，推荐直接运行包装脚本：
+
+```bash
+nano ~/.lighthouse_guard/config.env
+~/.lighthouse_guard/run.sh
+~/.lighthouse_guard/keepalive.sh
+```
+
+如果只想在甲骨文实例本机保活，用一键命令安装后运行：
+
+```bash
+~/.oracle_keepalive/keepalive-local.sh --status
+~/.oracle_keepalive/keepalive-local.sh
+```
+
+包装脚本会自动加载 `config.env`，并优先使用虚拟环境中的 Python。也可以手动运行：
+
 ```bash
 python -m pip install -r requirements.txt
 export PROVIDER=tencent
@@ -103,14 +181,16 @@ python LH.py
 
 export ORACLE_SSH_TARGETS="ubuntu@your-oracle-host"
 python oracle_keepalive.py
+
+# 在本机直接跑保活负载（无需 paramiko）
+python oracle_keepalive.py --local
 ```
 
-保活脚本本机运行时使用 `ORACLE_SSH_TARGETS` 与本地 SSH 配置，不依赖 GitHub Secrets。
-
-配合 crontab 每小时执行流量检查：
+定时任务是：`~/.lighthouse_guard/install.sh --with-cron --with-keepalive-cron`。如需手写 crontab，命令如下：
 
 ```text
-15 * * * * /usr/bin/python3 /root/LightHouse_Automatic_Shutdown/LH.py >> /root/LightHouse_Automatic_Shutdown/LH.log 2>&1
+15 * * * * /root/.lighthouse_guard/run.sh >> /root/.lighthouse_guard/traffic.log 2>&1
+17 0 * * * /root/.lighthouse_guard/keepalive.sh >> /root/.lighthouse_guard/keepalive.log 2>&1
 ```
 
 ## 依赖
