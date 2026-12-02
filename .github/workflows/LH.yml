@@ -1,36 +1,39 @@
-# This workflow will install Python dependencies, run tests and lint with a single version of Python
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
-
 name: LightHouse_Automatic_Shutdown
 
 on:
   workflow_dispatch:
   push:
-    branches: 
-    - main
+    branches:
+      - main
   schedule:
     - cron: "15 * * * *"
 
+permissions:
+  contents: read
 
 jobs:
-  build:
-
+  check:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
     steps:
-    - uses: actions/checkout@v2
-    - name: Set up Python 3.9
-      uses: actions/setup-python@v2
-      with:
-        python-version: 3.9
-    - name: Install tencentcloud-sdk-python
-      run: |
-        python -m pip install --upgrade pip
-        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-    - name: "run LH.py"
-      env:
-        SecretId: ${{secrets.SecretId}}
-        SecretKey: ${{secrets.SecretKey}}
-        tgToken: ${{secrets.tgToken}}
-      run: |
-        python LH.py
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run traffic check
+        env:
+          SecretId: ${{ secrets.SecretId }}
+          SecretKey: ${{ secrets.SecretKey }}
+          tgToken: ${{ secrets.tgToken }}
+          tgBotUrl: ${{ secrets.tgBotUrl }}
+          PERCENT: ${{ vars.PERCENT }}
+        run: python LH.py

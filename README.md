@@ -1,109 +1,74 @@
-# 流量超标自动关机脚本——超详细版
+# LightHouse_Automatic_Shutdown
 
-## 使用方法
+腾讯云轻量应用服务器流量监控脚本。定时检查多账号、多地域实例的套餐流量，达到阈值时自动关机；已关机且流量重新有余量时自动开机，并通过 TG 机器人发送通知。
 
-### 1、简介
+## 工作原理
 
-本脚本为腾讯云轻量服务器的流量监控脚本，可以定时监控多账户多地域多机器的流量使用情况，当已使用流量占总流量的百分比达到设定值（默认为95%）时会自动发出关机请求，避免流量超标，产生不必要的费用。
+脚本先通过 `DescribeRegions` 获取当前账号支持的地域，再逐地域查询实例与流量套餐。
 
-### 2、获取腾讯云API密钥
+- 实例运行中且已用流量占比达到 `PERCENT`：调用 `StopInstances` 关机并发送通知。
+- 实例已关机且已用流量占比低于 `PERCENT`：调用 `StartInstances` 开机并发送通知。
+- 实例已关机且占比仍不低于 `PERCENT`：保持关机。
+- 地域接口调用失败时回退到内置地域列表，避免监控完全中断。
 
-由于需要对腾讯云账号内的轻量服务器进行查询关机等操作，所以需要申请腾讯云API密钥。
+默认阈值为 `0.95`，即已用流量达到套餐总量的 95%。
 
-先登录上腾讯云官网，然后点开下面这个链接：https://console.cloud.tencent.com/cam/capi
+## 使用 GitHub Actions
 
-进入API密钥管理页面。
+1. Fork 本仓库到自己的 GitHub 账号。
+2. 在 Fork 后的仓库中打开 `Settings` → `Secrets and variables` → `Actions`。
+3. 添加以下 Repository secrets：
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/c7722a3024b8aef6261497c189b402a2.png)
+| Secret | 说明 |
+| --- | --- |
+| `SecretId` | 腾讯云 API 密钥 ID，多账号用英文逗号分隔 |
+| `SecretKey` | 腾讯云 API 密钥 Key，顺序必须与 `SecretId` 一一对应 |
+| `tgToken` | TG 机器人 token；留空则只记录日志、不发送通知 |
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/9fa17baacdf6e973aa65ab94f185be9c.png)
+密钥获取地址：<https://console.cloud.tencent.com/cam/capi>
 
-保存SecretId、SecretKey
+4. 可选配置：
 
-### 3、获取TG酱 token（用于通知关机信息）
+| 名称 | 类型 | 说明 |
+| --- | --- | --- |
+| `tgBotUrl` | Secret | 自定义 TG 消息接口地址，默认使用内置接口 |
+| `PERCENT` | Variable | 关机阈值，取值范围大于 0 且不超过 1，默认 `0.95` |
 
-TG酱依托于目前海外最流行之一的即时通讯软件Telegram（以下简称TG），如果你想启用改功能请申请一个账号 https://telegram.org/
+5. 在 `Actions` 页签手动运行 `LightHouse_Automatic_Shutdown`，检查日志确认配置正确。
 
-然后在浏览器中点击 [@realtgchat_bot](https://t.me/realtgchat_bot)
+默认调度为每小时第 15 分钟运行一次。修改 `.github/workflows/LH.yml` 中的 `cron` 即可调整频率。
 
-或者在TG搜索
+## 本机运行
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/bac97456a2769cbf505b8dc7a842b5da.png)
-
-点击start后输入`/token` 机器人返回的值就是你的账号token
-
-![](https://img.jpggod.com/file/jpggod/2021/04/13/c700a0744b48777ffcbe93d41ecb2f2b.png)
-
-记下这个token
-
-### 4、部署至GitHub Action
-
-**4.1、fork项目**
-
-由于需要使用自己的API密钥以及GitHub Action所以请务必先FORK本项目
-
-![](https://img.jpggod.com/file/jpggod/2021/04/13/3193dd14526335de1a045751861849eb.png)
-
-fork完之后接下来的操作请在自己账号下的刚fork的repository下进行操作
-
-**4.2、添加密钥**
-
-项目中按照 Setting--Secrets--New repository secert的顺序添加secrets
-
-![](https://img.jpggod.com/file/jpggod/2021/03/30/7f88ec3aad0086502029348ebd3ee962.png)
-
-依次添加之前保存的三个值
-
-```
-SecretId #腾讯云api密钥ID 以英文逗号分隔
-
-SecretKey #腾讯云api密钥key 以英文逗号分隔
-
-tgToken #TG酱token 加上引号""
+```bash
+python -m pip install -r requirements.txt
+export SecretId="your_secret_id"
+export SecretKey="your_secret_key"
+export tgToken="your_tg_token"
+python LH.py
 ```
 
-多账户需要注意腾讯云账号密钥的ID 和KEY的顺序，不能乱，单账号直接复制粘贴即可，另外TG酱Token需要加上英文引号。添加后密钥显示名称会统一更换为大写字母。
+Windows PowerShell 可改用 `$env:SecretId = "your_secret_id"` 等方式设置环境变量。
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/132c216968650da0a29cda75988e1f17.png)
+配合 crontab 每小时第 15 分钟执行：
 
-依次添加完成即可。
+```text
+15 * * * * /usr/bin/python3 /root/LightHouse_Automatic_Shutdown/LH.py >> /root/LightHouse_Automatic_Shutdown/LH.log 2>&1
+```
 
-### 效果检验
+## 配置说明
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/96119564208093f62d3d64564885977a.png)
+- 多账号：`SecretId` 与 `SecretKey` 均按相同顺序用英文逗号分隔，脚本会逐对处理。
+- 通知：脚本通过 `tgBotUrl` 调用消息接口，消息内容会做 URL 编码；请求超时为 10 秒，失败只打印错误，不影响关机或开机操作。
+- 地域：优先动态获取；`DescribeRegions` 失败时使用内置地域列表。
+- 权限：腾讯云 API 密钥建议只授予轻量应用服务器实例查询、开机、关机相关权限。
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/6fd1cdb7d1c71a8063c560cfcc8252db.png)
+## 依赖
 
-点击build就可以看到输出日志了
+- Python 3.12
+- requests
+- tencentcloud-sdk-python
 
-![](https://img.jpggod.com/file/jpggod/2021/04/13/280fb13953d531e067222289e75f8fb2.png)
+## 许可证
 
-## 详细配置修改
-
-流量百分比可以在LH.py中修改
-
-![](https://img.jpggod.com/file/jpggod/2021/04/13/81056afbdf1cb6c3b9b4c1cb479bd37d.png)
-
-如果自建TG消息机器人也可以在该文件中修改。
-
-![](https://img.jpggod.com/file/jpggod/2021/04/13/bcbd0a2fa37ac48d9d7793f44bab78d1.png)
-
-更改运行频率
-
-默认每小时运行一次 想要修改频率可以修改 .github/workflows/LH.yml中schedule的cron参数，具体使用方法可以前往 [crontab使用方法](https://2demo.top/231.html)查看
-
-![](https://img.jpggod.com/file/jpggod/2021/04/13/d4b5535109e4e1dba8d6a682363581b1.png)
-
-AD:
-
-腾讯云轻量购买地址：
-
-288即可享受 1C1G30M香港高速CN2GIA服务器：https://curl.qcloud.com/ZYwQKs3G
-
-热门活动还能折上折，详情联系QQ：3502399883
-
-## 赞助：
-
-![](https://www.vx.link/favicon.ico)
-
-[微林](https://www.vx.link/)：提供数款效率工具，帮助您更专注于本质。
+MIT License，详见 `LICENSE`。

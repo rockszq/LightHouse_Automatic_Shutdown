@@ -1,156 +1,207 @@
+# -*- coding: utf-8 -*-
+"""Monitor Tencent Cloud Lighthouse traffic and stop instances before quota overflow."""
+
 import json
-import time
-import requests
 import os
+import time
+
+import requests
 from tencentcloud.common import credential
 from tencentcloud.common.profile.client_profile import ClientProfile
 from tencentcloud.common.profile.http_profile import HttpProfile
 from tencentcloud.common.exception.tencent_cloud_sdk_exception import TencentCloudSDKException
 from tencentcloud.lighthouse.v20200324 import lighthouse_client, models
 
-gaojinData="流量告警"
-gaojinResult="流量结果"
-gaojinSatus="告警状态"
+GB = 1024 ** 3
+DEFAULT_TGBOT_URL = "https://tgbot-red.vercel.app/api"
+FALLBACK_REGIONS = [
+    "ap-beijing",
+    "ap-chengdu",
+    "ap-guangzhou",
+    "ap-hongkong",
+    "ap-nanjing",
+    "ap-shanghai",
+    "ap-singapore",
+    "ap-tokyo",
+    "eu-moscow",
+    "na-siliconvalley",
+]
 
-SecretId = os.environ["SecretId"]
-SecretKey = os.environ["SecretKey"]
 
-regions = ["ap-beijing", "ap-chengdu", "ap-guangzhou", "ap-hongkong", "ap-nanjing", "ap-shanghai", "ap-singapore", "ap-tokyo", "eu-moscow", "na-siliconvalley"]
-percent = 0.95  # 流量限额，1表示使用到100%关机，默认设置为95%
-tgToken = os.environ["tgToken"]
+def split_credentials(raw, name):
+    items = [item.strip().strip('"').strip("'") for item in raw.split(",")]
+    items = [item for item in items if item]
+    if not items:
+        raise ValueError(f"{name} is empty")
+    return items
 
-#钉钉机器人告警   
-def sendmessage(message):
-    #修改为你自己的钉钉webhook
-    url = "https://oapi.dingtalk.com/robot/send?access_token=******************************************"
-    HEADERS = {
-        "Content-Type": "application/json ;charset=utf-8"
-    }
-    String_textMsg = {
-        "msgtype": "text",
-        "text": {"content": message},
-        "at": {
-            "atMobiles": [
-                "15*********"                                    #如果需要@某人，这里写他的手机号
-            ],
-            "isAtAll": 1                                         #如果需要@所有人，这里写1
-        }
-    }
-    String_textMsg = json.dumps(String_textMsg)
-    res = requests.post(url, data=String_textMsg, headers=HEADERS)
-    print(res.text)
-    
-#key参数  
-def doCheck():
+
+def read_percent():
+    raw = os.environ.get("PERCENT", "").strip()
+    if not raw:
+        return 0.95
     try:
-        # 参数
-        ids = SecretId.split(",")
-        keys = SecretKey.split(",")
-        # print(ids)
-
-        for i in range(len(ids)):
-            for ap in regions:
-                dofetch(ids[i], keys[i], ap)
-
-    except TencentCloudSDKException as err:
-        print(err)
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError("PERCENT must be a number between 0 and 1") from exc
+    if not 0 < value <= 1:
+        raise ValueError("PERCENT must be greater than 0 and at most 1")
+    return value
 
 
-def dofetch(id, key, region):
-    # 以下不用管
-    global gaojinSatus
-    global gaojinResult
-    cred = credential.Credential(id, key)
-    httpProfile = HttpProfile()
-    httpProfile.endpoint = "lighthouse.tencentcloudapi.com"
+def make_client(secret_id, secret_key, region):
+    cred = credential.Credential(secret_id, secret_key)
+    http_profile = HttpProfile()
+    http_profile.endpoint = "lighthouse.tencentcloudapi.com"
+    client_profile = ClientProfile()
+    client_profile.httpProfile = http_profile
+    return lighthouse_client.LighthouseClient(cred, region, client_profile)
 
-    clientProfile = ClientProfile()
-    clientProfile.httpProfile = httpProfile
-    client = lighthouse_client.LighthouseClient(cred, region, clientProfile)
-    #获取实例列表
-    req_instances = models.DescribeInstancesRequest()
-    params = {}
-    req_instances.from_json_string(json.dumps(params))
-    resp_instances = client.DescribeInstances(req_instances) 
-    s1=json.loads(resp_instances.to_json_string())['InstanceSet']
-    for j in range (len(s1)):
-        params.setdefault("InstanceIds",[]).append(s1[j]['InstanceId'])#获取实例ID        
-    
-    #获取实例流量
-    req = models.DescribeInstancesTrafficPackagesRequest()
-    req.from_json_string(json.dumps(params))  
-    resp = client.DescribeInstancesTrafficPackages(req)
-    s2=json.loads(resp.to_json_string())["InstanceTrafficPackageSet"]
-    GB=1024*1024*1024
-    for i in range (len(s2)):
-        InstanceId= s2[i]['InstanceId']
-        s3= s2[i]['TrafficPackageSet'][0]
-        InstanceState =s1[i]["InstanceState"]
-        TrafficPackageTotal = round(s3['TrafficPackageTotal']/GB,2)
-        TrafficUsed = round(s3['TrafficUsed']/GB,2)
-        TrafficPackageRemaining=str(round(s3['TrafficPackageRemaining']/GB,2)) 
-        #告警数据
-        global gaojinData
-        gaojinData="流量告警数据:\n"+"已使用："+str(TrafficUsed)+"GB"+"\n"+"总流量："+str(TrafficPackageTotal)+"GB"+"\n"+"剩余量："+str(TrafficPackageRemaining)+"GB"
-        #获取实例状态          
-        print (i+1,"：",InstanceId,":","已使用：",TrafficUsed,"总流量：",TrafficPackageTotal,"剩余：",TrafficPackageRemaining)
-        if (InstanceState == "RUNNING"):
-            gaojinSatus="流量告警状态：运行中!"
-            print("运行中")
-            #实例流量超出限制自动关闭
-            if (TrafficUsed/TrafficPackageTotal<percent):
-                #告警结果：
-                print("剩余流量充足")  
-                gaojinResult="流量告警结果：剩余流量充足！"
-            else:
-                print(InstanceId,":","流量超出限制，自动关闭")
-                req_Stop = models.StopInstancesRequest()
-                params_Stop = {
 
-                }
-                params_Stop.setdefault("InstanceIds",[]).append(InstanceId)
-                req_Stop.from_json_string(json.dumps(params_Stop))
-                resp_Stop = client.StopInstances(req_Stop) 
-                print(resp_Stop.to_json_string())
-                #添加TG酱通知
-                msgContent= InstanceId+ " ：流量超出限制，即将自动关机。" + "剩余流量：" + TrafficPackageRemaining+ "GB"
-                msgUrl="https://tgbot-red.vercel.app/api?token="+ tgToken +"&message="+ msgContent
-                #告警结果：
-                gaojinResult="流量告警结果：流量超出限制，即将自动关机。\n"+"剩余流量：" + str(TrafficPackageRemaining)+ "GB"
-                response= requests.get(url=msgUrl).text
-                print (response)        
+def discover_regions(client):
+    try:
+        request = models.DescribeRegionsRequest()
+        response = client.DescribeRegions(request)
+        regions = json.loads(response.to_json_string()).get("RegionSet", [])
+        discovered = [item["Region"] for item in regions if item.get("Region")]
+        if discovered:
+            print(f"[OK] discovered {len(discovered)} regions")
+            return discovered
+    except (TencentCloudSDKException, KeyError, TypeError, json.JSONDecodeError) as exc:
+        print(f"[WARN] DescribeRegions failed, using fallback regions: {exc}")
+    return FALLBACK_REGIONS
+
+
+def notify(message, tg_token, tg_url):
+    if not tg_token:
+        print("[WARN] tgToken is empty, notification skipped")
+        return
+    try:
+        response = requests.get(
+            tg_url,
+            params={"token": tg_token, "message": message},
+            timeout=10,
+        )
+        response.raise_for_status()
+        print(response.text)
+    except requests.RequestException as exc:
+        print(f"[ERROR] notification failed: {exc}")
+
+
+def describe_instances(client):
+    request = models.DescribeInstancesRequest()
+    request.from_json_string("{}")
+    response = client.DescribeInstances(request)
+    return json.loads(response.to_json_string()).get("InstanceSet", [])
+
+
+def describe_packages(client, instance_ids):
+    request = models.DescribeInstancesTrafficPackagesRequest()
+    request.from_json_string(json.dumps({"InstanceIds": instance_ids}))
+    response = client.DescribeInstancesTrafficPackages(request)
+    return json.loads(response.to_json_string()).get("InstanceTrafficPackageSet", [])
+
+
+def stop_instance(client, instance_id):
+    request = models.StopInstancesRequest()
+    request.from_json_string(json.dumps({"InstanceIds": [instance_id]}))
+    print(client.StopInstances(request).to_json_string())
+
+
+def start_instance(client, instance_id):
+    request = models.StartInstancesRequest()
+    request.from_json_string(json.dumps({"InstanceIds": [instance_id]}))
+    print(client.StartInstances(request).to_json_string())
+
+
+def check_region(secret_id, secret_key, region, percent, tg_token, tg_url):
+    client = make_client(secret_id, secret_key, region)
+    instances = describe_instances(client)
+    states = {
+        item["InstanceId"]: item.get("InstanceState")
+        for item in instances
+        if item.get("InstanceId")
+    }
+    instance_ids = list(states)
+    if not instance_ids:
+        print(f"[{region}] no instances")
+        return
+
+    for package in describe_packages(client, instance_ids):
+        instance_id = package.get("InstanceId")
+        packages = package.get("TrafficPackageSet") or []
+        if not instance_id or not packages:
+            print(f"[{region}] {instance_id or 'unknown'} has no traffic package, skipped")
+            continue
+
+        traffic = packages[0]
+        total = round(traffic.get("TrafficPackageTotal", 0) / GB, 2)
+        used = round(traffic.get("TrafficUsed", 0) / GB, 2)
+        remaining = round(traffic.get("TrafficPackageRemaining", 0) / GB, 2)
+        state = states.get(instance_id, "UNKNOWN")
+        print(
+            f"[{region}] {instance_id} state={state} "
+            f"used={used}GB total={total}GB remaining={remaining}GB"
+        )
+
+        if total <= 0:
+            print("[WARN] invalid traffic quota, skipped")
+            continue
+
+        ratio = used / total
+        if state == "RUNNING":
+            if ratio < percent:
+                print("remaining traffic is sufficient")
+                continue
+            print(f"{instance_id}: quota exceeded, stopping instance")
+            stop_instance(client, instance_id)
+            notify(
+                f"{instance_id} ：流量超出限制，即将自动关机。剩余流量：{remaining}GB",
+                tg_token,
+                tg_url,
+            )
+        elif ratio < percent:
+            print(f"{instance_id}: traffic available, starting instance")
+            start_instance(client, instance_id)
+            notify(
+                f"{instance_id} ：流量有剩余，即将自动开机。剩余流量：{remaining}GB",
+                tg_token,
+                tg_url,
+            )
         else:
-            if (TrafficUsed/TrafficPackageTotal<percent):
-                #告警结果：
-                print("剩余流量充足，将自动开机")
-                req_Start = models.StartInstancesRequest()
-                params_Start = {
-                    "InstanceIds": [InstanceId]
-                }
-                req_Start.from_json_string(json.dumps(params_Start))
-                resp_Start = client.StartInstances(req_Start)
-                print(resp_Start.to_json_string())
-                #添加TG酱通知
-                msgContent= InstanceId+ " ：流量有剩余，即将自动开机。" + "剩余流量：" + TrafficPackageRemaining+ "GB"
-                msgUrl="https://tgbot-red.vercel.app/api?token="+ tgToken +"&message="+ msgContent
-                #告警结果：
-                gaojinResult="流量告警结果：流量有剩余，即将自动开机。\n"+"剩余流量：" + str(TrafficPackageRemaining)+ "GB"
-                response= requests.get(url=msgUrl).text
-                print (response)
-            else:
-                gaojinSatus="流量告警状态：已关机!"
-                print("流量告警状态：已关机!")
-        
-        #添加时间戳
-        print (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()))
-        print ("--------------------")
-#except TencentCloudSDKException as err: 
- #   print(err) 
+            print(f"{instance_id}: traffic exhausted, keep stopped")
 
-if __name__ == '__main__':
-     doCheck()
-     gaojinTime="流量告警时间："+time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())+"\n"+"\n"
-     gaojin=gaojinData+"\n"+"\n"+gaojinSatus+"\n"+"\n"+gaojinResult+"\n"+"\n"+gaojinTime
-     #sendmessage(gaojin)
-    # ck_kafka()
-     pass
+        print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()))
+        print("--------------------")
+
+
+def doCheck():
+    ids = split_credentials(os.environ["SecretId"], "SecretId")
+    keys = split_credentials(os.environ["SecretKey"], "SecretKey")
+    if len(ids) != len(keys):
+        raise ValueError("SecretId and SecretKey must contain the same number of entries")
+
+    percent = read_percent()
+    tg_token = os.environ.get("tgToken", "").strip().strip('"').strip("'")
+    tg_url = os.environ.get("tgBotUrl", "").strip() or DEFAULT_TGBOT_URL
+
+    regions = FALLBACK_REGIONS
+    for index, (secret_id, secret_key) in enumerate(zip(ids, keys), 1):
+        try:
+            probe = make_client(secret_id, secret_key, "ap-guangzhou")
+            if index == 1:
+                regions = discover_regions(probe)
+            for region in regions:
+                try:
+                    check_region(secret_id, secret_key, region, percent, tg_token, tg_url)
+                except TencentCloudSDKException as exc:
+                    print(f"[ERROR] {region}: {exc}")
+        except TencentCloudSDKException as exc:
+            print(f"[ERROR] credential {index}: {exc}")
+
+
+if __name__ == "__main__":
+    try:
+        doCheck()
+    except (KeyError, ValueError) as exc:
+        raise SystemExit(f"[ERROR] invalid configuration: {exc}") from exc

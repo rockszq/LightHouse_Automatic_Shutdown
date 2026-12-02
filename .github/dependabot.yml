@@ -1,12 +1,13 @@
 version: 2
 updates:
-- package-ecosystem: pip
-  directory: "/"
-  schedule:
-    interval: weekly
-    time: "21:00"
-  open-pull-requests-limit: 10
-  ignore:
-  - dependency-name: tencentcloud-sdk-python
-    versions:
-    - 3.0.375
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
