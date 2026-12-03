@@ -46,7 +46,7 @@ def check():
     percent = read_percent()
     tg_token = os.environ.get("tgToken", "").strip().strip('"').strip("'")
     tg_url = os.environ.get("tgBotUrl", "").strip() or DEFAULT_TGBOT_URL
-    auto_start = os.environ.get("AUTO_START", "1") == "1"
+    auto_start = (os.environ.get("AUTO_START", "") or "1") == "1"
 
     for instance in provider.list_instances():
         if instance.used_bytes is None or instance.total_bytes is None:

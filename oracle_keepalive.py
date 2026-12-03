@@ -211,7 +211,7 @@ def run_remote(config):
     key_path = os.environ.get("SSH_KEY_PATH", "")
     password = os.environ.get("SSH_PASSWORD", "")
     timeout = float(os.environ.get("SSH_TIMEOUT", "10"))
-    strict = os.environ.get("SSH_STRICT_HOST_KEY", "1") == "1"
+    strict = (os.environ.get("SSH_STRICT_HOST_KEY", "") or "1") == "1"
 
     script = build_script(**config)
     payload = base64.b64encode(script.encode("utf-8")).decode("ascii")

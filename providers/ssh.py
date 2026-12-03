@@ -67,7 +67,7 @@ class SshProvider(Provider):
         self.targets = parse_targets(os.environ["SSH_TARGETS"], "SSH_TARGETS")
         self.key_path = os.environ.get("SSH_KEY_PATH", "")
         self.password = os.environ.get("SSH_PASSWORD", "")
-        self.strict = os.environ.get("SSH_STRICT_HOST_KEY", "1") == "1"
+        self.strict = (os.environ.get("SSH_STRICT_HOST_KEY", "") or "1") == "1"
         self.timeout = float(os.environ.get("SSH_TIMEOUT", "10"))
         self.usage_cmd = os.environ.get(
             "SSH_USAGE_CMD",

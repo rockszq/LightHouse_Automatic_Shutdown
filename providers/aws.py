@@ -26,7 +26,7 @@ class AwsProvider(Provider):
             "AWS_REGIONS",
         )
         self.instance_ids = split_csv(os.environ.get("AWS_INSTANCE_IDS", ""), "AWS_INSTANCE_IDS", required=False)
-        self.limit_bytes = float(os.environ.get("AWS_TRAFFIC_LIMIT_GB", "100")) * GB
+        self.limit_bytes = float(os.environ.get("AWS_TRAFFIC_LIMIT_GB", "") or "100") * GB
         self.include_inbound = os.environ.get("AWS_INCLUDE_INBOUND", "0") == "1"
         self.session = boto3.Session(
             aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID"),

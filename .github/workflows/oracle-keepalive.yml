@@ -42,6 +42,6 @@ jobs:
           ORACLE_NETWORK_URLS: ${{ vars.ORACLE_NETWORK_URLS }}
           SSH_KEY_PATH: /home/runner/.ssh/id_ed25519
           SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
-          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY }}
+          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY || '1' }}
           SSH_TIMEOUT: ${{ vars.SSH_TIMEOUT }}
         run: python oracle_keepalive.py

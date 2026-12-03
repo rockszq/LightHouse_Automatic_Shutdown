@@ -38,9 +38,9 @@ jobs:
 
       - name: Run traffic check
         env:
-          PROVIDER: ${{ vars.PROVIDER }}
-          AUTO_START: ${{ vars.AUTO_START }}
-          PERCENT: ${{ vars.PERCENT }}
+          PROVIDER: ${{ vars.PROVIDER || 'tencent' }}
+          AUTO_START: ${{ vars.AUTO_START || '1' }}
+          PERCENT: ${{ vars.PERCENT || '0.95' }}
           SecretId: ${{ secrets.SecretId }}
           SecretKey: ${{ secrets.SecretKey }}
           tgToken: ${{ secrets.tgToken }}
@@ -50,13 +50,34 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AWS_REGIONS: ${{ vars.AWS_REGIONS }}
           AWS_INSTANCE_IDS: ${{ vars.AWS_INSTANCE_IDS }}
-          AWS_TRAFFIC_LIMIT_GB: ${{ vars.AWS_TRAFFIC_LIMIT_GB }}
-          AWS_INCLUDE_INBOUND: ${{ vars.AWS_INCLUDE_INBOUND }}
+          AWS_TRAFFIC_LIMIT_GB: ${{ vars.AWS_TRAFFIC_LIMIT_GB || '100' }}
+          AWS_INCLUDE_INBOUND: ${{ vars.AWS_INCLUDE_INBOUND || '0' }}
           SSH_TARGETS: ${{ secrets.SSH_TARGETS }}
           SSH_KEY_PATH: /home/runner/.ssh/id_ed25519
           SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
-          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY }}
+          SSH_STRICT_HOST_KEY: ${{ vars.SSH_STRICT_HOST_KEY || '1' }}
           SSH_USAGE_CMD: ${{ vars.SSH_USAGE_CMD }}
           SSH_STOP_CMD: ${{ secrets.SSH_STOP_CMD }}
           SSH_START_CMD: ${{ secrets.SSH_START_CMD }}
-        run: python LH.py
+        run: |
+          case "$PROVIDER" in
+            tencent|lighthouse)
+              if [ -z "$SecretId" ] || [ -z "$SecretKey" ]; then
+                echo "[WARN] SecretId/SecretKey not configured; skipping traffic check"
+                exit 0
+              fi
+              ;;
+            aws)
+              if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+                echo "[WARN] AWS credentials not configured; skipping traffic check"
+                exit 0
+              fi
+              ;;
+            ssh)
+              if [ -z "$SSH_TARGETS" ]; then
+                echo "[WARN] SSH_TARGETS not configured; skipping traffic check"
+                exit 0
+              fi
+              ;;
+          esac
+          python LH.py

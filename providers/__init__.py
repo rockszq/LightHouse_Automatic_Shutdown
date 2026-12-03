@@ -6,7 +6,7 @@ __all__ = ["Instance", "Provider", "get_provider"]
 
 
 def get_provider(name=None) -> Provider:
-    provider_name = (name or os.environ.get("PROVIDER", "tencent")).strip().lower()
+    provider_name = (name or os.environ.get("PROVIDER", "") or "tencent").strip().lower()
     if provider_name in ("tencent", "lighthouse"):
         from .tencent import TencentProvider
 

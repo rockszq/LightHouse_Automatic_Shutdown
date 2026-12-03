@@ -151,7 +151,7 @@ OCI 官方 Always Free 文档写明：若 7 天内 **CPU 第 95 百分位低于 
 - `LH.yml`：每小时第 15 分钟执行流量检查。
 - `oracle-keepalive.yml`：每天执行保活，需先把 `ORACLE_KEEPALIVE_ENABLED` 设为 `true`。
 
-在 `Settings` → `Secrets and variables` → `Actions` 中按上表填写 Secrets 和 Variables，然后手动运行一次确认日志。
+在 `Settings` → `Secrets and variables` → `Actions` 中按上表填写 Secrets 和 Variables，然后手动运行一次确认日志。未配置所选 provider 的凭证时，流量检查会打印明确警告并跳过，不会造成仓库初始状态下每小时一次的无意义失败；配置完成后自动生效。
 
 ## 本机运行
 
